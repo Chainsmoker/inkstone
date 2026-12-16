@@ -1,4 +1,4 @@
-
+import { PLAYABLE_MIME } from '@shared/media'
 
 
 export function readImageSize(bytes: Uint8Array, mime: string): { width: number; height: number } | null {
@@ -153,6 +153,7 @@ export const ALLOWED_MIME = new Set([
   'application/json',
   'application/zip',
   'application/octet-stream',
+  ...PLAYABLE_MIME,
 ])
 
 

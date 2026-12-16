@@ -2,7 +2,8 @@ import { Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
 import { LIMITS } from '@shared/constants'
 import { extractAttachmentIds } from '@shared/markdown-utils'
-import type { Attachment } from '@shared/types'
+import { PLAYABLE_MIME } from '@shared/media'
+import type { Attachment, LibraryFile } from '@shared/types'
 import {
   hasAttachmentStorage,
   readAttachmentObjectStream,
@@ -14,15 +15,17 @@ import {
   attachmentObjectKey,
   type AttachmentObjectStorage,
 } from '../attachments/keys'
-import { persistAttachmentWithinQuota } from '../attachments/storage'
+import { persistAttachmentWithinQuota, renameKeepingExtension } from '../attachments/storage'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { isValidId, isValidSlug, newId } from '../lib/id'
 import { isInlineSafe } from '../lib/image'
-import { FORM_BODY_LIMITS, readFormDataWithinLimit } from '../lib/request'
+import { parseByteRange } from '../lib/range'
+import { FORM_BODY_LIMITS, JSON_BODY_LIMITS, readFormDataWithinLimit, readJson } from '../lib/request'
 import { consumeAttemptBudget, ThrottleError } from '../lib/throttle'
 import { shareAssetCookieName, verifyShareAssetSession } from '../lib/share-asset-session'
 import { requireAuth } from '../middleware/auth'
+import { libraryShareAllowsFile } from '../share/library'
 
 export const filesRoutes = new Hono<AppBindings>()
 
@@ -155,6 +158,10 @@ filesRoutes.post('/', requireAuth, async (c) => {
       .first<{ id: string }>()
     if (!owned) throw ApiError.badRequest('The associated note does not exist')
   }
+  const inLibrary = form.get('library') === '1'
+  const rawFolderId = form.get('folderId')
+  const folderId = inLibrary && typeof rawFolderId === 'string' && rawFolderId ? rawFolderId : null
+  if (folderId) await requireOwnedFolder(c.env.DB, userId, folderId)
   const now = Date.now()
   const stored = await persistAttachmentWithinQuota(c.env, {
     id,
@@ -164,6 +171,7 @@ filesRoutes.post('/', requireAuth, async (c) => {
     reportedMime: file.type,
     bytes,
     createdAt: now,
+    library: inLibrary ? { folderId } : undefined,
   })
 
   const attachment: Attachment = {
@@ -177,9 +185,58 @@ filesRoutes.post('/', requireAuth, async (c) => {
     url: `/api/files/${id}`,
     createdAt: now,
   }
-  return c.json(attachment, 201)
+  return c.json(inLibrary ? { ...attachment, folderId } satisfies LibraryFile : attachment, 201)
 })
 
+
+async function requireOwnedFolder(db: D1Database, userId: string, folderId: string): Promise<void> {
+  const folder = await db
+    .prepare(`SELECT id FROM folders WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL`)
+    .bind(folderId, userId)
+    .first<{ id: string }>()
+  if (!folder) throw ApiError.badRequest('The target folder does not exist')
+}
+
+type LibraryRow = AttachmentRow & { folder_id: string | null }
+
+function toLibraryFile(row: LibraryRow): LibraryFile {
+  return { ...toAttachment(row), folderId: row.folder_id }
+}
+
+const LIBRARY_COLUMNS = `id, user_id, note_id, filename, mime, size, width, height, storage, created_at, folder_id`
+
+filesRoutes.get('/library', requireAuth, async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT ${LIBRARY_COLUMNS} FROM attachments
+      WHERE user_id = ?1 AND in_library = 1
+      ORDER BY lower(filename) ASC, created_at ASC, id ASC`,
+  ).bind(c.get('userId')).all<LibraryRow>()
+  return c.json({ files: results.map(toLibraryFile) })
+})
+
+filesRoutes.patch('/:id', requireAuth, async (c) => {
+  const userId = c.get('userId')
+  const id = c.req.param('id')
+  const body = await readJson<{ filename?: unknown; folderId?: unknown }>(c, JSON_BODY_LIMITS.small)
+  if (body.filename !== undefined && (typeof body.filename !== 'string' || !body.filename.trim())) {
+    throw ApiError.badRequest('filename must be a non-empty string')
+  }
+  if (body.folderId !== undefined && body.folderId !== null && typeof body.folderId !== 'string') {
+    throw ApiError.badRequest('folderId must be a string or null')
+  }
+  const row = await c.env.DB.prepare(
+    `SELECT ${LIBRARY_COLUMNS} FROM attachments WHERE id = ?1 AND user_id = ?2 AND in_library = 1`,
+  ).bind(id, userId).first<LibraryRow>()
+  if (!row) throw ApiError.notFound('File not found')
+
+  const filename = typeof body.filename === 'string' ? renameKeepingExtension(body.filename, row) : row.filename
+  const folderId = body.folderId === undefined ? row.folder_id : (body.folderId || null) as string | null
+  if (folderId && folderId !== row.folder_id) await requireOwnedFolder(c.env.DB, userId, folderId)
+  await c.env.DB.prepare(
+    `UPDATE attachments SET filename = ?1, folder_id = ?2 WHERE id = ?3 AND user_id = ?4`,
+  ).bind(filename, folderId, id, userId).run()
+  return c.json(toLibraryFile({ ...row, filename, folder_id: folderId }))
+})
 
 filesRoutes.get('/:id', async (c) => {
   const id = c.req.param('id')
@@ -217,13 +274,14 @@ filesRoutes.get('/:id', async (c) => {
             share.password_hash,
           ))),
     )
+    if (!share) allowed = await libraryShareAllowsFile(c.env.DB, shareSlug, row)
   }
   if (!allowed) throw ApiError.unauthenticated('You do not have access to this attachment')
 
   const headers = new Headers({
     'Content-Type': row.mime,
     'Cache-Control': 'private, no-store',
-    'Content-Disposition': `${isInlineSafe(row.mime) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeContentDispositionFilename(row.filename)}`,
+    'Content-Disposition': `${isInlineSafe(row.mime) || PLAYABLE_MIME.has(row.mime) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeContentDispositionFilename(row.filename)}`,
     'X-Content-Type-Options': 'nosniff',
   })
 
@@ -234,9 +292,23 @@ filesRoutes.get('/:id', async (c) => {
       `${row.storage === 'r2' ? 'R2' : 'Workers KV'} attachment storage is not bound, so the attachment cannot be read`,
     )
   }
-  const object = await readAttachmentObjectStream(c.env, row.storage, attachmentObjectKey(row))
+  headers.set('Accept-Ranges', 'bytes')
+  const range = parseByteRange(c.req.header('Range'), row.size)
+  if (range === 'unsatisfiable') {
+    headers.set('Content-Range', `bytes */${row.size}`)
+    return new Response(null, { status: 416, headers })
+  }
+  const object = await readAttachmentObjectStream(
+    c.env,
+    row.storage,
+    attachmentObjectKey(row),
+    range ?? undefined,
+  )
   if (!object) throw ApiError.notFound('Attachment data is missing')
-  return new Response(object.body as BodyInit, { headers })
+  if (!range) return new Response(object.body as BodyInit, { headers })
+  headers.set('Content-Range', `bytes ${range.start}-${range.end}/${row.size}`)
+  headers.set('Content-Length', String(range.end - range.start + 1))
+  return new Response(object.body as BodyInit, { status: 206, headers })
 })
 
 
@@ -246,13 +318,13 @@ filesRoutes.get('/', requireAuth, async (c) => {
   const statement = cursor
     ? c.env.DB.prepare(
         `SELECT id, user_id, note_id, filename, mime, size, width, height, storage, created_at
-           FROM attachments WHERE user_id = ?1
+           FROM attachments WHERE user_id = ?1 AND in_library = 0
             AND (created_at < ?2 OR (created_at = ?2 AND id < ?3))
           ORDER BY created_at DESC, id DESC LIMIT ?4`,
       ).bind(userId, cursor.createdAt, cursor.id, ATTACHMENT_LIST_PAGE_SIZE + 1)
     : c.env.DB.prepare(
         `SELECT id, user_id, note_id, filename, mime, size, width, height, storage, created_at
-           FROM attachments WHERE user_id = ?1
+           FROM attachments WHERE user_id = ?1 AND in_library = 0
           ORDER BY created_at DESC, id DESC LIMIT ?2`,
       ).bind(userId, ATTACHMENT_LIST_PAGE_SIZE + 1)
   const { results } = await statement.all<AttachmentRow>()
@@ -299,6 +371,11 @@ filesRoutes.delete('/:id', requireAuth, async (c) => {
     c.env.DB.prepare(
       `DELETE FROM import_mappings
         WHERE user_id = ?1 AND entity = 'attachment' AND target_id = ?2`,
+    ).bind(userId, id),
+  )
+  statements.push(
+    c.env.DB.prepare(
+      `DELETE FROM library_shares WHERE user_id = ?1 AND kind = 'file' AND target_id = ?2`,
     ).bind(userId, id),
   )
   statements.push(
@@ -359,7 +436,7 @@ filesRoutes.post('/prune', requireAuth, async (c) => {
     const query: D1PreparedStatement = pageCursor
       ? c.env.DB.prepare(
           `SELECT id, user_id, note_id, filename, mime, size, width, height, storage, created_at
-             FROM attachments WHERE user_id = ?1
+             FROM attachments WHERE user_id = ?1 AND in_library = 0
               AND (created_at < ?2 OR (created_at = ?2 AND id <= ?3))
               AND (created_at > ?4 OR (created_at = ?4 AND id > ?5))
             ORDER BY created_at ASC, id ASC LIMIT ?6`,
@@ -373,7 +450,7 @@ filesRoutes.post('/prune', requireAuth, async (c) => {
         )
       : c.env.DB.prepare(
           `SELECT id, user_id, note_id, filename, mime, size, width, height, storage, created_at
-             FROM attachments WHERE user_id = ?1
+             FROM attachments WHERE user_id = ?1 AND in_library = 0
               AND (created_at < ?2 OR (created_at = ?2 AND id <= ?3))
             ORDER BY created_at ASC, id ASC LIMIT ?4`,
         ).bind(userId, boundary.created_at, boundary.id, ATTACHMENT_SCAN_PAGE_SIZE)
@@ -382,7 +459,7 @@ filesRoutes.post('/prune', requireAuth, async (c) => {
 
     for (const file of files) {
       if (referenced.has(file.id)) continue
-      const guard = `id = ?1 AND user_id = ?2 AND NOT EXISTS (
+      const guard = `id = ?1 AND user_id = ?2 AND in_library = 0 AND NOT EXISTS (
         SELECT 1 FROM changes c
          WHERE c.user_id = ?2 AND c.entity = 'note' AND c.seq > ?3
       )`

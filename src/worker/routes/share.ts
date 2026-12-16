@@ -19,6 +19,7 @@ import {
   ThrottleError,
 } from '../lib/throttle'
 import { requireAuth } from '../middleware/auth'
+import { loadSharedDirectory, loadSharedNote, loadSharedScope } from '../share/library'
 
 
 export const shareManageRoutes = new Hono<AppBindings>()
@@ -169,7 +170,14 @@ shareRoutes.post('/:slug', async (c) => {
   const share = await c.env.DB.prepare(`SELECT * FROM shares WHERE slug = ?1`)
     .bind(slug)
     .first<ShareRow>()
-  if (!share) throw ApiError.notFound('The link does not exist or has been revoked')
+  if (!share) {
+    const scope = await loadSharedScope(c.env.DB, slug)
+    if (!scope) throw ApiError.notFound('The link does not exist or has been revoked')
+    c.executionCtx?.waitUntil(
+      c.env.DB.prepare(`UPDATE library_shares SET views = views + 1 WHERE slug = ?1`).bind(slug).run().catch(() => {}),
+    )
+    return c.json(await loadSharedDirectory(c.env.DB, scope, c.env.APP_NAME || 'Inkstone'))
+  }
   if (share.expires_at && share.expires_at < Date.now()) throw ApiError.notFound('The link has expired')
 
   if (share.password_hash) {
@@ -261,6 +269,15 @@ shareRoutes.post('/:slug', async (c) => {
 })
 
 
+shareRoutes.get('/:slug/notes/:noteId', async (c) => {
+  const slug = c.req.param('slug')
+  const scope = isValidSlug(slug) ? await loadSharedScope(c.env.DB, slug) : null
+  const note = scope && await loadSharedNote(c.env.DB, scope, c.req.param('noteId'), c.env.APP_NAME || 'Inkstone')
+  if (!note) throw ApiError.notFound('The note has been deleted')
+  return c.json(note)
+})
+
+
 sharePageRoutes.get('/:slug', async (c) => {
   const slug = c.req.param('slug')
   const url = new URL(c.req.url)
@@ -277,7 +294,9 @@ sharePageRoutes.get('/:slug', async (c) => {
     .bind(slug)
     .first<{ password_hash: string | null; expires_at: number | null; title: string; excerpt: string }>()
 
-  return renderShareShell(c, url, row)
+  if (row) return renderShareShell(c, url, row)
+  const scope = await loadSharedScope(c.env.DB, slug)
+  return renderShareShell(c, url, scope && { password_hash: null, expires_at: null, title: scope.name, excerpt: '' })
 })
 
 async function renderShareShell(

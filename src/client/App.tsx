@@ -4,6 +4,7 @@ import { Toaster } from './components/feedback'
 import { Spinner } from './components/primitives'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { LoginPage } from './features/auth/LoginPage'
+import { useStrayFileDropGuard } from './features/workspace/file-drop'
 import { dismissBootScreen } from './lib/boot'
 import { t, useLocale } from './lib/i18n'
 import { initializePwa, requestOfflineWarmup } from './store/pwa'
@@ -32,6 +33,8 @@ export function App() {
   }, [load, shareSlug])
 
   useEffect(() => watchSystemTheme(), [])
+
+  useStrayFileDropGuard()
 
   useEffect(() => {
     initializePwa()

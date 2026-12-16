@@ -60,7 +60,7 @@ describe('editor toolbar interactions', () => {
       onPickImage: pickImage,
       runCommand: (command) => command({ state, dispatch: (transaction: { state: EditorState }) => { state = transaction.state } } as never),
     })))
-    await act(() => toolbarButton(t('workspace.upload_image')).click())
+    await act(() => toolbarButton(t('workspace.upload_file')).click())
     expect(pickImage).toHaveBeenCalledOnce()
     expect(document.querySelector('[role="menu"]')).toBeNull()
 

@@ -26,7 +26,7 @@ export function groupExplorerNotes(notes: Record<string, NoteSummary>, folders: 
 }
 
 export function ExplorerNote({ note, depth, canOpenToSide }: { note: NoteSummary; depth: number; canOpenToSide: boolean }) {
-    const active = useUi((s) => s.activeNoteId === note.id);
+    const active = useUi((s) => !s.gallery && s.activeNoteId === note.id);
     const openNote = useNotes((s) => s.openNote);
     const patchNote = useNotes((s) => s.patchNote);
     const deleteNote = useNotes((s) => s.deleteNote);

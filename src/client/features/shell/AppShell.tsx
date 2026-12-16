@@ -27,6 +27,9 @@ const ShortcutsPanel = lazy(() => import('../command/ShortcutsPanel').then((m) =
 const GraphPanel = lazy(() => import('../graph/GraphPanel').then((m) => ({ default: m.GraphPanel })));
 const SharePanel = lazy(() => import('../share/SharePanel').then((m) => ({ default: m.SharePanel })));
 const VersionsPanel = lazy(() => import('../workspace/VersionsPanel').then((m) => ({ default: m.VersionsPanel })));
+const FolderGallery = lazy(() => import('../files/FolderGallery').then((m) => ({ default: m.FolderGallery })));
+const FileViewer = lazy(() => import('../files/FileViewer').then((m) => ({ default: m.FileViewer })));
+const ShareLinkDialog = lazy(() => import('../files/ShareLinkDialog').then((m) => ({ default: m.ShareLinkDialog })));
 const Lightbox = lazy(() => import('../preview/Lightbox').then((m) => ({ default: m.Lightbox })));
 const UpdateDialog = lazy(() => import('../update/UpdateDialog').then((m) => ({ default: m.UpdateDialog })));
 export function AppShell() {
@@ -75,6 +78,7 @@ export function AppShell() {
     const toggleNavDrawer = useUi((s) => s.toggleNavDrawer);
     const setLayout = useUi((s) => s.setLayout);
     const workspaceGroupsRef = useRef<HTMLElement>(null);
+    const gallery = useUi((s) => s.gallery);
     const isMobile = breakpoint === 'mobile';
     const isTablet = breakpoint === 'tablet';
 
@@ -107,7 +111,9 @@ export function AppShell() {
 
         <main ref={workspaceGroupsRef} className="flex min-w-0 flex-1">
           <Suspense fallback={<WorkspaceFallback />}>
-            {showWorkspaceSplit ? (<>
+            {gallery ? (<div className="min-w-0 flex-1">
+                <InlineErrorBoundary><FolderGallery folderId={gallery.folderId}/></InlineErrorBoundary>
+              </div>) : showWorkspaceSplit ? (<>
               <div className="min-w-0" style={{ width: `${effectiveWorkspaceSplitRatio * 100}%` }}>
                 <InlineErrorBoundary><Workspace pane="primary" grouped/></InlineErrorBoundary>
               </div>
@@ -184,6 +190,8 @@ function OverlayHost() {
     const panel = useUi((s) => s.panel);
     const closePanel = useUi((s) => s.closePanel);
     const lightbox = useUi((s) => s.lightbox);
+    const viewingFile = useUi((s) => s.viewingFileId !== null);
+    const sharing = useUi((s) => s.sharing !== null);
     const role = useSession((s) => s.user?.role);
     const updateDialogOpen = useUpdate((s) => s.dialogOpen);
     return (<>
@@ -195,6 +203,8 @@ function OverlayHost() {
         {panel === 'share' && <SharePanel onClose={closePanel}/>}
         {panel === 'versions' && <VersionsPanel onClose={closePanel}/>}
         {lightbox && <Lightbox />}
+        {viewingFile && <FileViewer />}
+        {sharing && <ShareLinkDialog />}
       </Suspense>
       {role === 'owner' && updateDialogOpen && (<Suspense fallback={null}>
         <UpdateDialog />

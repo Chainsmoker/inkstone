@@ -55,7 +55,7 @@ export function EditorToolbar({ runCommand, view, onPickImage, mobile = false }:
         { id: 'footnote', label: t('workspace.footnote'), onSelect: run(insertFootnote), separatorBefore: true },
     ];
     const imageItems: MenuItem[] = [
-        { id: 'upload-image', label: t('workspace.upload_image'), onSelect: pickImage },
+        { id: 'upload-image', label: t('workspace.upload_file'), onSelect: pickImage },
         { id: 'remote-image', label: t('workspace.remote_image'), onSelect: run(insertImage()) },
     ];
     const noteItems: MenuItem[] = [
@@ -118,7 +118,7 @@ export function EditorToolbar({ runCommand, view, onPickImage, mobile = false }:
       <ToolButton label={t('common.quote')} combo={editorCombo('quote')} onClick={run(toggleQuote)}><Quote size={14}/></ToolButton>
       <Divider />
       {menuButton('reference', <Link2 size={14}/>, { label: t('workspace.link'), combo: editorCombo('link'), onClick: run(insertLink()) })}
-      {menuButton('image', <ImageIcon size={14}/>, { label: t('workspace.upload_image'), onClick: pickImage })}
+      {menuButton('image', <ImageIcon size={14}/>, { label: t('workspace.upload_file'), onClick: pickImage })}
       {menuButton('note', <FileText size={14}/>)}
       <Divider />
       {menuButton('code', <Braces size={14}/>, { label: t('workspace.code_block'), onClick: run(insertCodeBlock) })}

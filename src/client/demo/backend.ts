@@ -677,7 +677,7 @@ export function createDemoBackend(): DemoBackend {
     let removed = 0
     let freedBytes = 0
     for (const [id, attachment] of state.attachments) {
-      if ((references.get(id) ?? 0) > 0) continue
+      if (attachment.library || (references.get(id) ?? 0) > 0) continue
       revokeAttachment(attachment.meta.url)
       state.attachments.delete(id)
       removed++
@@ -688,7 +688,7 @@ export function createDemoBackend(): DemoBackend {
   app.get('/api/files', (c) => {
     const references = attachmentReferenceCounts(state)
     return c.json({
-      files: [...state.attachments.values()].map((item) => ({
+      files: [...state.attachments.values()].filter((item) => !item.library).map((item) => ({
         ...item.meta,
         references: references.get(item.meta.id) ?? 0,
       })),
@@ -728,8 +728,23 @@ export function createDemoBackend(): DemoBackend {
       url,
       createdAt: Date.now(),
     }
-    state.attachments.set(id, { meta, file })
-    return c.json(meta, 201)
+    const rawFolderId = form.get('folderId')
+    const library = form.get('library') === '1'
+      ? { folderId: typeof rawFolderId === 'string' && rawFolderId ? rawFolderId : null }
+      : undefined
+    state.attachments.set(id, { meta, file, library })
+    return c.json(library ? { ...meta, ...library } : meta, 201)
+  })
+  app.get('/api/files/library', (c) => c.json({
+    files: [...state.attachments.values()].flatMap((item) => item.library ? [{ ...item.meta, ...item.library }] : []),
+  }))
+  app.patch('/api/files/:id', async (c) => {
+    const attachment = state.attachments.get(c.req.param('id'))
+    if (!attachment?.library) return apiError(404, 'not_found', 'File not found')
+    const body: { filename?: unknown; folderId?: unknown } = await c.req.json()
+    if (typeof body.filename === 'string' && body.filename.trim()) attachment.meta.filename = body.filename.trim()
+    if (body.folderId !== undefined) attachment.library.folderId = typeof body.folderId === 'string' ? body.folderId : null
+    return c.json({ ...attachment.meta, ...attachment.library })
   })
   app.get('/api/files/:id', (c) => {
     const attachment = state.attachments.get(c.req.param('id'))

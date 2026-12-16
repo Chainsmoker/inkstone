@@ -3,6 +3,7 @@ import type { MarkdownBackupManifest } from '@shared/backup-format'
 import type {
   AppLocale,
   Attachment,
+  LibraryFile,
   AttachmentWithUsage,
   BackupRun,
   BackupTarget,
@@ -36,6 +37,9 @@ import type {
   TotpStatus,
   UpdateCheckResponse,
   UserSettings,
+  LibraryShare,
+  LibraryShareKind,
+  PublicDirectory,
 } from '@shared/types'
 import { publishBroadcast } from './db'
 import { getLocale, t, translateApiError } from './i18n'
@@ -417,6 +421,16 @@ export const api = {
       if (noteId) form.append('noteId', noteId)
       return request<Attachment>('/api/files', { method: 'POST', formData: form })
     },
+    library: () => request<{ files: LibraryFile[] }>('/api/files/library'),
+    addToLibrary: (file: File, folderId: string | null) => {
+      const form = new FormData()
+      form.append('file', file)
+      form.append('library', '1')
+      if (folderId) form.append('folderId', folderId)
+      return request<LibraryFile>('/api/files', { method: 'POST', formData: form, timeoutMs: 120_000 })
+    },
+    update: (id: string, patch: { filename?: string; folderId?: string | null }) =>
+      request<LibraryFile>(`/api/files/${id}`, { method: 'PATCH', body: patch }),
     remove: (id: string) => request<{ ok: true }>(`/api/files/${id}`, { method: 'DELETE' }),
     prune: () => request<{ removed: number; freedBytes: number }>('/api/files/prune', { method: 'POST' }),
   },
@@ -485,7 +499,17 @@ export const api = {
       request<{ share: ShareInfo }>(`/api/share/${noteId}`, { method: 'POST', body }),
     remove: (noteId: string) => request<{ ok: true }>(`/api/share/${noteId}`, { method: 'DELETE' }),
     read: (slug: string, password?: string, signal?: AbortSignal) =>
-      request<PublicNote>(`/api/public/${slug}`, { method: 'POST', body: { password }, signal }),
+      request<PublicNote | PublicDirectory>(`/api/public/${slug}`, { method: 'POST', body: { password }, signal }),
+    note: (slug: string, noteId: string, signal?: AbortSignal) =>
+      request<PublicNote>(`/api/public/${slug}/notes/${noteId}`, { signal }),
+  },
+
+  libraryShare: {
+    list: () => request<{ shares: LibraryShare[] }>('/api/library-share'),
+    create: (kind: LibraryShareKind, id: string) =>
+      request<{ share: LibraryShare }>(`/api/library-share/${kind}/${id}`, { method: 'POST' }),
+    remove: (kind: LibraryShareKind, id: string) =>
+      request<{ ok: true }>(`/api/library-share/${kind}/${id}`, { method: 'DELETE' }),
   },
 
   transfer: {

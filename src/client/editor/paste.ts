@@ -1,5 +1,6 @@
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { mediaKind } from '@shared/media';
 import { truncateText } from '@shared/text-utils';
 import { t } from "../lib/i18n";
 
@@ -94,18 +95,19 @@ export function pasteExtension(handlers: PasteHandlers) {
 export async function insertFiles(view: EditorView, files: File[], handlers: PasteHandlers): Promise<void> {
 
 
-    const pending = files.map((file) => {
+    const pending = files.map((file, index) => {
         const range = view.state.selection.main;
+        const separator = index ? '\n' : '';
         const marker = `<!-- inkstone-upload:${uploadId()} -->`;
         const placeholder = `${t("editor.uploading_value0", { value0: escapeMarkdownLabel(file.name) })}${marker}`;
         view.dispatch({
-            changes: { from: range.from, to: range.to, insert: placeholder },
-            selection: EditorSelection.cursor(range.from + placeholder.length),
+            changes: { from: range.from, to: range.to, insert: separator + placeholder },
+            selection: EditorSelection.cursor(range.from + separator.length + placeholder.length),
             userEvent: 'input.paste',
         });
         return { file, placeholder };
     });
-    await Promise.all(pending.map(async ({ file, placeholder }) => {
+    for (const { file, placeholder } of pending) {
         let result: Awaited<ReturnType<PasteHandlers['uploadFile']>> = null;
         try {
             result = await handlers.uploadFile(file);
@@ -117,19 +119,19 @@ export async function insertFiles(view: EditorView, files: File[], handlers: Pas
             : t("editor.upload_failed_value0", { value0: safeHtmlComment(file.name) });
         if (!view.dom.isConnected) {
             handlers.replaceDetachedUpload?.(placeholder, markdown);
-            return;
+            continue;
         }
         const doc = view.state.doc.toString();
         const at = doc.indexOf(placeholder);
         if (at < 0) {
             handlers.replaceDetachedUpload?.(placeholder, markdown);
-            return;
+            continue;
         }
         view.dispatch({
             changes: { from: at, to: at + placeholder.length, insert: markdown },
             userEvent: 'input.paste',
         });
-    }));
+    }
 }
 export function uploadedFileMarkdown(result: {
     url: string;
@@ -137,7 +139,7 @@ export function uploadedFileMarkdown(result: {
     isImage: boolean;
 }): string {
     const label = escapeMarkdownLabel(result.isImage ? stripExt(result.filename) : result.filename);
-    return markdownLink(label, result.url, result.isImage, true);
+    return markdownLink(label, result.url, result.isImage || mediaKind(result.filename) !== null, true);
 }
 function stripExt(name: string): string {
     const dot = name.lastIndexOf('.');

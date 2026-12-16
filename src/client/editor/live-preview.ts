@@ -44,6 +44,7 @@ class RenderedBlock extends WidgetType {
         void prepare().catch(() => { if (alive) view.requestMeasure(); });
         host.addEventListener('click', (event) => {
             const target = event.target as HTMLElement;
+            if (target.closest('video, audio')) return;
             const checkbox = target.closest<HTMLInputElement>('input[data-task-line]');
             if (checkbox) {
                 if (checkbox.disabled || checkbox.closest('.note-embed-body')) return;

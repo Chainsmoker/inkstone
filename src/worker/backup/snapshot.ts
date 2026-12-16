@@ -185,6 +185,26 @@ export async function buildSnapshot(env: Env, userId: string): Promise<Snapshot>
     if (page.results.length < NOTE_PAGE_SIZE) break
   }
 
+  const { results: libraryRows } = await env.DB.prepare(
+    `SELECT id, user_id, filename, mime, size, sha256, storage, created_at, folder_id
+       FROM attachments WHERE user_id = ?1 AND in_library = 1 ORDER BY created_at ASC, id ASC`,
+  ).bind(userId).all<AttachmentSnapshotRow & { folder_id: string | null }>()
+  const referencedHashes = new Set(selectedAttachmentsByHash.keys())
+  const placementsByHash = new Map<string, Array<{ filename: string; folder: string[] }>>()
+  for (const row of libraryRows) {
+    validateAttachmentRow(row)
+    if (!selectedAttachmentsByHash.has(row.sha256)) {
+      selectedAttachmentsByHash.set(row.sha256, row)
+      attachmentPathByHash.set(row.sha256, backupAttachmentPath(row.sha256, safeSegment(row.filename)))
+    }
+    const placements = placementsByHash.get(row.sha256) ?? []
+    placements.push({
+      filename: row.filename,
+      folder: (row.folder_id ? folderPaths.get(row.folder_id)?.names : undefined) ?? [],
+    })
+    placementsByHash.set(row.sha256, placements)
+  }
+
   const selectedAttachmentRows = [...selectedAttachmentsByHash.values()]
     .sort((a, b) => a.sha256.localeCompare(b.sha256))
 
@@ -195,6 +215,9 @@ export async function buildSnapshot(env: Env, userId: string): Promise<Snapshot>
     size: row.size,
     sha256: row.sha256,
     createdAt: row.created_at,
+    ...(placementsByHash.has(row.sha256)
+      ? { library: placementsByHash.get(row.sha256)!, libraryOnly: !referencedHashes.has(row.sha256) }
+      : {}),
   }))
   const attachmentFiles: BackupFile[] = selectedAttachmentRows.map((row) => ({
     path: attachmentPathByHash.get(row.sha256)!,

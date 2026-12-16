@@ -1,8 +1,8 @@
 import { APP_SHORTCUTS } from '../../lib/shortcuts';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, ArrowDown, ArrowUp, ChevronRight, Clock, CornerUpLeft, FilePlus2, FileText, FolderClosed, FolderInput, FolderOpen, FolderPlus, Hash, Inbox, LogOut, Moon, MoreHorizontal, Palette, PanelLeft, PanelLeftClose, Pencil, Plus, Settings, Star, Sun, Trash2, Waypoints, } from 'lucide-react';
+import { Share2, Archive, ArrowDown, ArrowUp, ChevronRight, Images, Clock, CornerUpLeft, FilePlus2, FileText, FolderClosed, FolderInput, FolderOpen, FolderPlus, Hash, Inbox, LogOut, Moon, MoreHorizontal, Palette, PanelLeft, PanelLeftClose, Pencil, Plus, Settings, Star, Sun, Trash2, Waypoints, } from 'lucide-react';
 import { LIMITS } from '@shared/constants';
-import type { NoteSummary, Tag, ViewKind } from '@shared/types';
+import type { LibraryFile, NoteSummary, Tag, ViewKind } from '@shared/types';
 import { compareTagNames } from '@shared/markdown-utils';
 import { cn } from '../../lib/cn';
 import { Avatar, IconButton, Logo, SectionLabel } from '../../components/primitives';
@@ -18,6 +18,11 @@ import { createTag, deleteTag, renameTag, setTagColor } from '../tags/tagMutatio
 import { t, useLocale } from "../../lib/i18n";
 import { SearchButton } from '../shell/SearchButton';
 import { ExplorerNote, groupExplorerNotes } from './ExplorerNote';
+import { ExplorerFile } from './ExplorerFile';
+import { groupLibraryFiles } from '../files/group-files';
+import { useLibraryRefresh } from '../files/file-actions';
+import { useFiles } from '../../store/files';
+import { carriesFiles } from '../workspace/file-drop';
 import { useBreakpoint } from '../../lib/hooks';
 export function Sidebar({ collapsed = false, onCollapse, }: {
     collapsed?: boolean;
@@ -50,6 +55,7 @@ export function Sidebar({ collapsed = false, onCollapse, }: {
           <ViewItem icon={<Clock size={14}/>} label={t("navigation.recently_edited")} view="recent" active={view === 'recent'} onSelect={openView}/>
           <ViewItem icon={<Star size={14}/>} label={t("navigation.favorites")} view="starred" count={counts.starred} active={view === 'starred'} onSelect={openView}/>
           <ViewItem icon={<Inbox size={14}/>} label={t("navigation.unfiled")} view="unfiled" count={counts.unfiled} active={view === 'unfiled'} onSelect={openView}/>
+          <FilesItem />
         </div>
 
         <FolderSection />
@@ -197,6 +203,33 @@ function SettingsIcon({ size, showDot }: {
       {showDot && (<span data-update-dot aria-hidden="true" className="absolute -top-1 -right-1 size-2 rounded-full border border-[var(--bg-sunken)] bg-[var(--danger)]"/>)}
     </span>);
 }
+function FilesItem() {
+    const active = useUi((s) => s.gallery !== null && s.gallery.folderId === null);
+    const count = useFiles((s) => s.files.length);
+    const [dropping, setDropping] = useDropState(false);
+    return (<button type="button" data-nav-files aria-current={active ? 'page' : undefined} onClick={() => useUi.getState().openGallery(null)} onDragOver={(e) => {
+            if (!carriesFiles(e.dataTransfer))
+                return;
+            e.preventDefault();
+            setDropping(true);
+        }} onDragLeave={(e) => {
+            if (leftDropTarget(e))
+                setDropping(false);
+        }} onDrop={(e) => {
+            if (!carriesFiles(e.dataTransfer))
+                return;
+            e.preventDefault();
+            setDropping(false);
+            void useFiles.getState().add([...e.dataTransfer.files], null);
+            useUi.getState().openGallery(null);
+        }} className={cn('flex h-10 w-full items-center gap-2.5 rounded-[var(--r-md)] px-2 text-left md:h-[30px]', active
+            ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
+            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]', dropping && 'ring-1 ring-[var(--accent)]')}>
+      <Images size={14} className={cn('shrink-0', active ? 'text-[var(--accent)]' : 'text-[var(--text-tertiary)]')}/>
+      <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium">{t("files.title")}</span>
+      {count > 0 && (<span className="shrink-0 text-[11px] tabular text-[var(--text-quaternary)]">{count}</span>)}
+    </button>);
+}
 function ViewItem({ icon, label, view, count, active, onSelect, }: {
     icon: React.ReactNode;
     label: string;
@@ -248,6 +281,9 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
     const folders = useNotes((s) => s.folders ?? []);
     const notes = useNotes((s) => s.notes);
     const notesByFolder = useMemo(() => groupExplorerNotes(notes, folders, locale), [notes, folders, locale]);
+    const files = useFiles((s) => s.files);
+    const filesByFolder = useMemo(() => groupLibraryFiles(files, folders), [files, folders]);
+    useLibraryRefresh();
     const activeNoteId = useUi((s) => s.activeNoteId);
     const activeFolderId = activeNoteId ? notes[activeNoteId]?.folderId : null;
     useEffect(() => {
@@ -383,8 +419,9 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
       {tree.length === 0 ? (<button type="button" disabled={creating} onClick={() => void create(null)} className="mt-0.5 flex h-10 w-full items-center gap-2 rounded-[var(--r-md)] px-2 text-[12px] text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] disabled:pointer-events-none disabled:opacity-45 md:h-[30px]">
           <FolderPlus size={13}/>{t("sidebar.create_first_folder")}</button>) : null}
         <div role="tree" aria-label={t("navigation.folder")} className="mt-0.5 space-y-px">
-          {tree.map((node, index) => (<FolderRow key={node.id} node={node} notesByFolder={notesByFolder} mobile={mobile} canOpenToSide={canOpenToSide} siblings={tree} index={index} parentNode={null} parentSiblings={[]} onCreateChild={create} onMove={move} onChooseParent={setMovingId} onEditAppearance={setAppearanceId} createdFolderId={createdFolderId} renamingId={renamingId} onStartRename={setRenamingId} onFinishRename={() => setRenamingId(null)}/>))}
+          {tree.map((node, index) => (<FolderRow key={node.id} node={node} notesByFolder={notesByFolder} filesByFolder={filesByFolder} mobile={mobile} canOpenToSide={canOpenToSide} siblings={tree} index={index} parentNode={null} parentSiblings={[]} onCreateChild={create} onMove={move} onChooseParent={setMovingId} onEditAppearance={setAppearanceId} createdFolderId={createdFolderId} renamingId={renamingId} onStartRename={setRenamingId} onFinishRename={() => setRenamingId(null)}/>))}
           {notesByFolder.get(null)?.map((note) => <ExplorerNote key={note.id} note={note} depth={0} canOpenToSide={canOpenToSide}/>)}
+          {!mobile && filesByFolder.get(null)?.map((file) => <ExplorerFile key={file.id} file={file} depth={0}/>)}
         </div>
       </section>
       <FolderPicker open={Boolean(movingFolder)} title={t("folders.choose_parent")} folders={folders} currentId={movingFolder?.parentId ?? null} excludedIds={excludedMoveTargets} onSelect={(parentId) => {
@@ -397,9 +434,10 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
         }} onClose={() => setAppearanceId(null)}/>
     </>);
 }
-function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index, parentNode, parentSiblings, onCreateChild, onMove, onChooseParent, onEditAppearance, createdFolderId, renamingId, onStartRename, onFinishRename, }: {
+function FolderRow({ node, notesByFolder, filesByFolder, mobile, canOpenToSide, siblings, index, parentNode, parentSiblings, onCreateChild, onMove, onChooseParent, onEditAppearance, createdFolderId, renamingId, onStartRename, onFinishRename, }: {
     node: FolderNode;
     notesByFolder: Map<string | null, NoteSummary[]>;
+    filesByFolder: Map<string | null, LibraryFile[]>;
     mobile: boolean;
     canOpenToSide: boolean;
     siblings: FolderNode[];
@@ -419,6 +457,7 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
     const activeFolderId = useUi((s) => s.folderId);
     const expanded = useUi((s) => s.expandedFolders.includes(node.id));
     const toggleFolder = useUi((s) => s.toggleFolder);
+    const expandFolderRow = useUi((s) => s.expandFolder);
     const folders = useNotes((s) => s.folders ?? []);
     const patchFolder = useNotes((s) => s.patchFolder);
     const deleteFolder = useNotes((s) => s.deleteFolder);
@@ -431,7 +470,9 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
     const renamingRef = useRef(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const active = view === 'folder' && activeFolderId === node.id;
-    const hasChildren = node.children.length > 0 || Boolean(notesByFolder.get(node.id)?.length);
+    const showingGallery = useUi((s) => s.gallery?.folderId === node.id);
+    const folderFiles = mobile ? undefined : filesByFolder.get(node.id);
+    const hasChildren = node.children.length > 0 || Boolean(notesByFolder.get(node.id)?.length) || Boolean(folderFiles?.length);
     const justCreated = createdFolderId === node.id;
     const [childrenMounted, setChildrenMounted] = useState(expanded && hasChildren);
     const [childrenVisible, setChildrenVisible] = useState(expanded && hasChildren);
@@ -514,6 +555,10 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
             void useNotes.getState().createNote({ folderId: node.id });
         } },
         { id: 'new-child', label: t("sidebar.new_subfolder"), icon: <FolderPlus size={13}/>, disabled: !canCreateChild, onSelect: () => onCreateChild(node.id) },
+        { id: 'share', label: t("files.share_folder"), icon: <Share2 size={13}/>, onSelect: () => {
+                void useFiles.getState().load();
+                useUi.getState().setSharing({ kind: 'folder', id: node.id, name: node.name });
+            } },
         { id: 'appearance', label: t("folders.appearance"), icon: <Palette size={13}/>, onSelect: () => onEditAppearance(node.id) },
         { id: 'move-to', label: t("folders.move_to"), icon: <FolderInput size={13}/>, separatorBefore: true, onSelect: () => onChooseParent(node.id) },
         { id: 'move-earlier', label: t("sidebar.move_earlier"), icon: <ArrowUp size={13}/>, disabled: index === 0, onSelect: moveEarlier },
@@ -526,6 +571,12 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
             setMenuOpen(false);
             menu.onContextMenu(event);
         }} onDragOver={(e) => {
+            if (carriesFiles(e.dataTransfer)) {
+                e.preventDefault();
+                e.stopPropagation();
+                setDropState('inside');
+                return;
+            }
             if (!e.dataTransfer.types.includes('application/x-inkstone-note') &&
                 !e.dataTransfer.types.includes('application/x-inkstone-folder'))
                 return;
@@ -546,6 +597,12 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
             e.preventDefault();
             e.stopPropagation();
             setDropState('none');
+            if (carriesFiles(e.dataTransfer)) {
+                void useFiles.getState().add([...e.dataTransfer.files], node.id);
+                expandFolderRow(node.id);
+                if (!mobile) useUi.getState().openGallery(node.id);
+                return;
+            }
             const noteId = e.dataTransfer.getData('application/x-inkstone-note');
             if (noteId) {
                 void patchNote(noteId, { folderId: node.id });
@@ -598,8 +655,9 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
             <button data-navigation-item={mobile || undefined} type="button" aria-current={active ? 'page' : undefined} onClick={() => {
                 if (mobile) openFolderView(folders, node.id);
                 else {
-                    useUi.getState().openExplorer(node.id);
-                    toggleFolder(node.id);
+                    if (showingGallery) toggleFolder(node.id);
+                    else expandFolderRow(node.id);
+                    useUi.getState().openGallery(node.id);
                 }
             }} onDoubleClick={() => onStartRename(node.id)} className="min-w-0 flex-1 truncate py-1 text-left text-[12.5px] font-medium">
               {node.name}
@@ -624,8 +682,9 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
 
       {childrenMounted && (<div role="group" aria-hidden={!childrenVisible} inert={!childrenVisible} className={cn('folder-children-grid', childrenVisible && 'is-expanded')}>
           <div className="min-h-0 space-y-px overflow-hidden">
-            {node.children.map((child, childIndex) => (<FolderRow key={child.id} node={child} notesByFolder={notesByFolder} mobile={mobile} canOpenToSide={canOpenToSide} siblings={node.children} index={childIndex} parentNode={node} parentSiblings={siblings} onCreateChild={onCreateChild} onMove={onMove} onChooseParent={onChooseParent} onEditAppearance={onEditAppearance} createdFolderId={createdFolderId} renamingId={renamingId} onStartRename={onStartRename} onFinishRename={onFinishRename}/>))}
+            {node.children.map((child, childIndex) => (<FolderRow key={child.id} node={child} notesByFolder={notesByFolder} filesByFolder={filesByFolder} mobile={mobile} canOpenToSide={canOpenToSide} siblings={node.children} index={childIndex} parentNode={node} parentSiblings={siblings} onCreateChild={onCreateChild} onMove={onMove} onChooseParent={onChooseParent} onEditAppearance={onEditAppearance} createdFolderId={createdFolderId} renamingId={renamingId} onStartRename={onStartRename} onFinishRename={onFinishRename}/>))}
             {notesByFolder.get(node.id)?.map((note) => <ExplorerNote key={note.id} note={note} depth={node.depth + 1} canOpenToSide={canOpenToSide}/>)}
+            {folderFiles?.map((file) => <ExplorerFile key={file.id} file={file} depth={node.depth + 1}/>)}
           </div>
         </div>)}
 

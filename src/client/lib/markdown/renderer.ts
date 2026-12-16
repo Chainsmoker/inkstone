@@ -7,6 +7,7 @@ import anchor from 'markdown-it-anchor';
 import mark from 'markdown-it-mark';
 import DOMPurify from 'dompurify';
 import { parseFrontMatter, slugifyHeading } from '@shared/markdown-utils';
+import { mediaKind } from '@shared/media';
 import { getLocale, t } from '../i18n';
 import { encodeDataValue } from './data-attr';
 export interface Heading {
@@ -523,9 +524,14 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
     token.attrSet('decoding', 'async');
     token.attrSet('referrerpolicy', 'no-referrer');
     const title = token.attrGet('title');
-    const rendered = defaultImage
-        ? defaultImage(tokens, index, options, env, self)
-        : self.renderToken(tokens, index, options);
+    const src = token.attrGet('src') ?? '';
+    const label = self.renderInlineAsText(token.children ?? [], options, env);
+    const kind = /^(?:\/api\/files\/|blob:|data:(?:video|audio)\/)/.test(src) ? mediaKind(label) : null;
+    const rendered = kind
+        ? `<${kind} controls preload="metadata" playsinline src="${escapeAttr(src)}" aria-label="${escapeAttr(label)}"></${kind}>`
+        : defaultImage
+            ? defaultImage(tokens, index, options, env, self)
+            : self.renderToken(tokens, index, options);
     return title ? `<figure>${rendered}<figcaption>${escapeHtml(title)}</figcaption></figure>` : rendered;
 };
 const defaultLink = md.renderer.rules.link_open;
@@ -593,6 +599,7 @@ const PURIFY_CONFIG = {
         'loading',
         'decoding',
         'referrerpolicy',
+        'playsinline',
         'align',
         'colspan',
         'open',

@@ -437,7 +437,8 @@ async function importBackupFileBatch(
   for (const item of planned.filter((entry) => entry.attachment)) {
     const entry = item.attachment!
     const bytes = new Uint8Array(await item.file.arrayBuffer())
-    await importBackupAttachment(c.env, userId, entry, bytes, ctx)
+    if (!entry.libraryOnly) await importBackupAttachment(c.env, userId, entry, bytes, ctx)
+    if (entry.library) await importBackupLibraryFiles(c.env, userId, entry, bytes, ctx)
   }
   for (const item of planned.filter((entry) => entry.note)) {
     const entry = item.note!
@@ -460,6 +461,38 @@ async function verifyBackupEntry(
 ): Promise<void> {
   if (bytes.byteLength !== expectedBytes) throw new Error(`Backup file length verification failed: ${path}`)
   if ((await sha256Hex(bytes)) !== expectedHash) throw new Error(`Backup file SHA-256 verification failed: ${path}`)
+}
+
+async function importBackupLibraryFiles(
+  env: AppBindings['Bindings'],
+  userId: string,
+  entry: MarkdownBackupAttachmentEntry,
+  bytes: Uint8Array,
+  ctx: ImportContext,
+): Promise<void> {
+  for (const placement of entry.library ?? []) {
+    const folderId = placement.folder.length
+      ? await ensureFolderPath(env.DB, userId, placement.folder.join('/'), ctx)
+      : null
+    const existing = await env.DB.prepare(
+      `SELECT id FROM attachments
+        WHERE user_id = ?1 AND sha256 = ?2 AND in_library = 1 AND folder_id IS ?3 AND filename = ?4`,
+    ).bind(userId, entry.sha256, folderId, placement.filename).first()
+    if (existing) {
+      ctx.result.skippedAttachments++
+      continue
+    }
+    await persistAttachmentWithinQuota(env, {
+      id: newId(),
+      userId,
+      noteId: null,
+      filename: placement.filename,
+      reportedMime: entry.mime,
+      bytes,
+      createdAt: validTimestamp(entry.createdAt) || Date.now(),
+      library: { folderId },
+    })
+  }
 }
 
 async function importBackupAttachment(

@@ -1,4 +1,5 @@
 import type { Env } from '../env'
+import type { ByteRange } from '../lib/range'
 import type { AttachmentObjectStorage } from './keys'
 
 export interface AttachmentObjectMetadata {
@@ -84,10 +85,14 @@ export async function readAttachmentObjectStream(
   env: Env,
   storage: AttachmentObjectStorage,
   key: string,
+  range?: ByteRange,
 ): Promise<AttachmentObjectStream | null> {
   if (storage === 'r2') {
     if (!env.FILES) throw new Error('R2 attachment storage is not configured')
-    const object = await env.FILES.get(key)
+    const object = await env.FILES.get(
+      key,
+      range ? { range: { offset: range.start, length: range.end - range.start + 1 } } : undefined,
+    )
     if (!object) return null
     return {
       body: object.body as ReadableStream<Uint8Array>,
@@ -100,6 +105,12 @@ export async function readAttachmentObjectStream(
   }
 
   if (!env.FILES_KV) throw new Error('KV attachment storage is not configured')
+  if (range) {
+    const value = await env.FILES_KV.get(key, 'arrayBuffer')
+    if (!value) return null
+    const slice = new Uint8Array(value).slice(range.start, range.end + 1)
+    return { body: new Response(slice).body!, size: value.byteLength, metadata: null }
+  }
   if (typeof env.FILES_KV.getWithMetadata !== 'function') {
     const body = await env.FILES_KV.get(key, 'stream')
     return body

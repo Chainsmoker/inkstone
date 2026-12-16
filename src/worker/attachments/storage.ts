@@ -5,6 +5,7 @@ import { ApiError } from '../lib/errors'
 import { sha256Hex } from '../lib/encoding'
 import { acquireLease } from '../lib/lease'
 import {
+  extensionFor,
   hasReasonableImageDimensions,
   readImageSize,
   safeAttachmentMime,
@@ -29,6 +30,7 @@ export interface PersistAttachmentInput {
   reportedMime: string
   bytes: Uint8Array
   createdAt: number
+  library?: { folderId: string | null }
 }
 
 export interface PersistedAttachment {
@@ -114,8 +116,8 @@ export async function persistAttachment(
 
   try {
     await env.DB.prepare(
-      `INSERT INTO attachments (id, user_id, note_id, filename, mime, size, sha256, width, height, storage, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
+      `INSERT INTO attachments (id, user_id, note_id, filename, mime, size, sha256, width, height, storage, created_at, folder_id, in_library)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
     )
       .bind(
         input.id,
@@ -129,6 +131,8 @@ export async function persistAttachment(
         dimensions?.height ?? null,
         storage,
         input.createdAt,
+        input.library?.folderId ?? null,
+        input.library ? 1 : 0,
       )
       .run()
   } catch (error) {
@@ -170,6 +174,19 @@ export function sanitizeAttachmentFilename(name: string): string {
     .replace(/^\.+/, '')
     .trim()
   return truncateText(cleaned || 'file', 180)
+}
+
+
+export function renameKeepingExtension(
+  requested: string,
+  current: { filename: string; mime: string },
+): string {
+  const extension = extensionFor(current.mime, current.filename)
+  const name = sanitizeAttachmentFilename(requested)
+  if (name.toLowerCase().endsWith(`.${extension}`)) return name
+  const hadExtension = /\.[A-Za-z0-9]{1,8}$/.test(current.filename)
+  if (!hadExtension && extensionFor(current.mime, name) === extension) return name
+  return `${truncateText(name, 180 - extension.length - 1)}.${extension}`
 }
 
 

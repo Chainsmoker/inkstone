@@ -22,13 +22,13 @@ export function exportNoteAsMarkdown(note: { title: string; content: string }): 
 
 export async function exportNoteAsHtml(note: { title: string; content: string }, language: string): Promise<void> {
   const rendered = renderMarkdown(note.content)
-  const body = await inlinePrivateImages(rendered.html)
+  const body = await inlinePrivateImages(linkMedia(rendered.html))
   downloadTextFile(`${safeFileName(note.title) || 'note'}.html`, htmlDocument(note.title, body, language), 'text/html;charset=utf-8')
 }
 
 export async function exportNoteAsPdf(note: { title: string; content: string }, language: string): Promise<void> {
   const rendered = renderMarkdown(note.content)
-  const body = await inlinePrivateImages(rendered.html)
+  const body = await inlinePrivateImages(linkMedia(rendered.html))
   const html = htmlDocument(note.title, body, language)
   await printHtml(html)
 }
@@ -66,6 +66,17 @@ async function waitForPrintReady(iframe: HTMLIFrameElement): Promise<void> {
     iframe.addEventListener('load', finish)
     setTimeout(finish, 2000)
   })
+}
+
+function linkMedia(html: string): string {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  for (const media of doc.querySelectorAll('video[src], audio[src]')) {
+    const link = doc.createElement('a')
+    link.href = new URL(media.getAttribute('src')!, window.location.origin).href
+    link.textContent = media.getAttribute('aria-label') || link.href
+    media.replaceWith(link)
+  }
+  return doc.body.innerHTML
 }
 
 async function inlinePrivateImages(html: string): Promise<string> {

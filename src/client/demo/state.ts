@@ -19,6 +19,7 @@ import type {
 export interface DemoAttachment {
   meta: Attachment
   file: File
+  library?: { folderId: string | null }
 }
 
 export interface DemoShare {

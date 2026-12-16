@@ -30,6 +30,13 @@ export interface MarkdownBackupAttachmentEntry {
   size: number
   sha256: string
   createdAt: number
+  library?: MarkdownBackupLibraryPlacement[]
+  libraryOnly?: boolean
+}
+
+export interface MarkdownBackupLibraryPlacement {
+  filename: string
+  folder: string[]
 }
 
 export interface MarkdownBackupManifest {
@@ -168,6 +175,7 @@ export function parseMarkdownBackupManifest(value: unknown): MarkdownBackupManif
       raw.size > LIMITS.attachmentMaxBytes ||
       !isTimestamp(raw.createdAt)
     ) return null
+    if (raw.library !== undefined && !isLibraryPlacementList(raw.library)) return null
 
     hashes.add(raw.sha256)
     paths.add(raw.path.toLowerCase())
@@ -178,6 +186,7 @@ export function parseMarkdownBackupManifest(value: unknown): MarkdownBackupManif
       size: raw.size,
       sha256: raw.sha256,
       createdAt: raw.createdAt,
+      ...(raw.library ? { library: raw.library, libraryOnly: raw.libraryOnly === true } : {}),
     })
   }
   if (notes.some((note) => note.attachmentHashes.some((hash) => !hashes.has(hash)))) return null
@@ -191,6 +200,14 @@ export function parseMarkdownBackupManifest(value: unknown): MarkdownBackupManif
     notes,
     attachments,
   }
+}
+
+function isLibraryPlacementList(value: unknown): value is MarkdownBackupLibraryPlacement[] {
+  return Array.isArray(value) && value.every((item) =>
+    isRecord(item) &&
+    typeof item.filename === 'string' && item.filename.length > 0 && item.filename.length <= 180 &&
+    Array.isArray(item.folder) && item.folder.length <= LIMITS.folderDepthMax &&
+    item.folder.every((name) => isBackupFolderName(name)))
 }
 
 export function isSafeBackupPath(value: unknown): value is string {

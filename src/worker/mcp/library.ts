@@ -586,10 +586,16 @@ export async function removeMcpFolderAndPromote(
                 WHERE id = ?1 AND user_id = ?2 AND updated_at = ?3 AND deleted_at = ?5)`,
         ).bind(current.id, context.userId, current.updated_at, current.parent_id, now),
         context.env.DB.prepare(
+          `UPDATE attachments SET folder_id = ?4
+            WHERE folder_id = ?1 AND user_id = ?2
+              AND EXISTS (SELECT 1 FROM folders
+                WHERE id = ?1 AND user_id = ?2 AND updated_at = ?3 AND deleted_at = ?5)`,
+        ).bind(current.id, context.userId, current.updated_at, current.parent_id, now),
+        context.env.DB.prepare(
           `DELETE FROM folders WHERE id = ?1 AND user_id = ?2 AND updated_at = ?3 AND deleted_at = ?4`,
         ).bind(current.id, context.userId, current.updated_at, now),
       ])
-      if (!results[6]?.meta.changes) throw ApiError.conflict('The folder changed elsewhere')
+      if (!results.at(-1)?.meta.changes) throw ApiError.conflict('The folder changed elsewhere')
       await notifyMutation(context)
       return { ok: true, folder_id: current.id, promoted_to: current.parent_id }
     },

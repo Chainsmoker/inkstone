@@ -327,6 +327,12 @@ foldersRoutes.delete('/:id', async (c) => {
               WHERE id = ?1 AND user_id = ?2 AND updated_at = ?3 AND deleted_at = ?5)`,
       ).bind(id, userId, row.updated_at, row.parent_id, now),
       c.env.DB.prepare(
+        `UPDATE attachments SET folder_id = ?4
+          WHERE folder_id = ?1 AND user_id = ?2
+            AND EXISTS (SELECT 1 FROM folders
+              WHERE id = ?1 AND user_id = ?2 AND updated_at = ?3 AND deleted_at = ?5)`,
+      ).bind(id, userId, row.updated_at, row.parent_id, now),
+      c.env.DB.prepare(
         `DELETE FROM folders WHERE id = ?1 AND user_id = ?2 AND updated_at = ?3
           AND deleted_at = ?4`,
       ).bind(id, userId, row.updated_at, now),
@@ -379,6 +385,10 @@ foldersRoutes.delete('/:id', async (c) => {
           updated_at = MAX(updated_at + 1, ?4), rev = rev + 1
           WHERE user_id = ?2 AND folder_id IN (SELECT id FROM subtree)`,
       ).bind(id, userId, row.updated_at, now),
+      c.env.DB.prepare(
+        `${tree} UPDATE attachments SET folder_id = ?4
+          WHERE user_id = ?2 AND folder_id IN (SELECT id FROM subtree)`,
+      ).bind(id, userId, row.updated_at, row.parent_id),
       c.env.DB.prepare(
         `${tree} DELETE FROM folders WHERE user_id = ?2 AND id IN (SELECT id FROM subtree)`,
       ).bind(id, userId, row.updated_at),

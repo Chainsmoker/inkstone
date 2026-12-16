@@ -13,6 +13,7 @@ import { filesRoutes } from './routes/files'
 import { avatarRoutes } from './routes/avatars'
 import { backupRoutes } from './routes/backup'
 import { settingsRoutes } from './routes/settings'
+import { libraryShareRoutes } from './routes/library-share'
 import { shareManageRoutes, sharePageRoutes, shareRoutes } from './routes/share'
 import { transferRoutes } from './routes/transfer'
 import { updateRoutes } from './routes/update'
@@ -98,6 +99,7 @@ export function createApp() {
   app.route('/api/update', updateRoutes)
   app.route('/api/mcp', mcpSettingsRoutes)
   app.route('/api/share', shareManageRoutes)
+  app.route('/api/library-share', libraryShareRoutes)
   app.route('/api/public', shareRoutes)
   app.route('/api', transferRoutes)
 

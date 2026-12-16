@@ -15,7 +15,8 @@ import { Drawer, Menu, Tooltip, type MenuItem } from '../../components/overlay';
 import { Segmented } from '../../components/form';
 import { EditorSkeleton, Empty } from '../../components/feedback';
 import { DeferredCodeEditor } from '../../editor/CodeEditor';
-import { insertFiles } from '../../editor/paste';
+import { insertFiles, uploadedFileMarkdown } from '../../editor/paste';
+import { prepareDropPosition, useFileDrop } from './file-drop';
 import { optimizeImageFile } from '../../lib/image';
 import { exportNoteAsHtml, exportNoteAsMarkdown, exportNoteAsPdf } from '../../lib/export-note';
 import { Preview } from '../preview/Preview';
@@ -199,6 +200,9 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         uploadFile: async (file: File) => {
             try {
                 const optimized = await optimizeImageFile(file);
+                if (optimized.size > LIMITS.attachmentMaxBytes) {
+                    throw new Error(t("workspace.value0_exceeds_the_upload_limit_of_value1_mb", { value0: file.name, value1: LIMITS.attachmentMaxBytes / (1024 * 1024) }));
+                }
                 const uploaded = await api.files.upload(optimized, note?.id);
                 return {
                     url: uploaded.url,
@@ -227,6 +231,27 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
             state.editContent(noteId, `${source.slice(0, at)}${replacement}${source.slice(at + placeholder.length)}`);
         },
     }), [note?.id, toast]);
+    const { dragging, dropProps } = useFileDrop((files, target) => {
+        if (!note || !loaded) return;
+        if (!files.length) {
+            toast({ title: t("workspace.upload_failed"), description: t("workspace.the_dropped_item_is_not_a_readable_file"), tone: 'danger' });
+            return;
+        }
+        if (view) {
+            prepareDropPosition(view, target);
+            void insertFiles(view, files, handlers);
+            return;
+        }
+        void (async () => {
+            for (const file of files) {
+                const uploaded = await handlers.uploadFile(file);
+                const source = useNotes.getState().contents[note.id];
+                if (!uploaded || source === undefined) continue;
+                const separator = source && !source.endsWith('\n') ? '\n' : '';
+                editContent(note.id, `${source}${separator}${uploadedFileMarkdown(uploaded)}\n`);
+            }
+        })();
+    });
     const onChange = useCallback((next: string) => {
         if (!note)
             return;
@@ -375,7 +400,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         if (grouped && pane !== 'active' && !paneActive)
             activateWorkspacePane(pane);
     };
-    return (<div role={grouped ? 'region' : undefined} aria-label={grouped ? (pane === 'secondary' ? t("workspace.right_note_pane") : t("workspace.left_note_pane")) : undefined} data-workspace-pane={grouped ? pane : undefined} onPointerDownCapture={activatePane} onFocusCapture={activatePane} className={cn('flex h-full min-h-0 flex-col bg-[var(--bg-editor)]', grouped && paneActive && 'shadow-[inset_0_2px_0_var(--accent)]')}>
+    return (<div role={grouped ? 'region' : undefined} aria-label={grouped ? (pane === 'secondary' ? t("workspace.right_note_pane") : t("workspace.left_note_pane")) : undefined} data-workspace-pane={grouped ? pane : undefined} onPointerDownCapture={activatePane} onFocusCapture={activatePane} {...dropProps} className={cn('flex h-full min-h-0 flex-col bg-[var(--bg-editor)]', grouped && paneActive && 'shadow-[inset_0_2px_0_var(--accent)]', dragging && 'ring-2 ring-inset ring-[var(--accent)]')}>
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-3">
         {isMobile && onMobileBack && (<Tooltip label={t("workspace.back_to_notes")} side="right">
             <IconButton label={t("workspace.back_to_notes")} size="sm" onClick={onMobileBack}>
@@ -538,7 +563,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         <span className={cn('hidden', grouped ? '2xl:inline' : 'lg:inline')}>{t("common.created")}{fullTime(note.createdAt)}</span>
       </footer>
 
-      <input ref={fileInputRef} type="file" accept="image/*" multiple hidden onChange={async (event) => {
+      <input ref={fileInputRef} type="file" multiple hidden onChange={async (event) => {
             const files = [...(event.target.files ?? [])];
             event.target.value = '';
             if (view && files.length)

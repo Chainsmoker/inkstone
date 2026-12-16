@@ -66,6 +66,12 @@ interface UiState {
   backlinksOpen: boolean
   toasts: ToastItem[]
   lightbox: { src: string; alt: string } | null
+  sharing: { kind: 'folder' | 'file'; id: string; name: string } | null
+  setSharing: (value: UiState['sharing']) => void
+  gallery: { folderId: string | null } | null
+  viewingFileId: string | null
+  openGallery: (folderId: string | null) => void
+  viewFile: (id: string | null) => void
 
 
   theme: ThemePref
@@ -272,6 +278,7 @@ function activatedNoteFields(state: UiState, id: string | null, pane: WorkspaceP
       ? [id, ...state.recentNoteIds.filter((recentId) => recentId !== id)].slice(0, 24)
       : state.recentNoteIds,
     mobilePane: id && revealOnMobile ? 'preview' : state.mobilePane,
+    ...(id && revealOnMobile ? { gallery: null } : {}),
   }
 }
 
@@ -309,6 +316,9 @@ export const useUi = create<UiState>((set, get) => ({
   backlinksOpen: false,
   toasts: [],
   lightbox: null,
+  sharing: null,
+  gallery: null,
+  viewingFileId: null,
   mobilePane: 'list',
   searchList: false,
   searchRequest: 0,
@@ -420,10 +430,16 @@ export const useUi = create<UiState>((set, get) => ({
     searchList: false, listCollapsed: true, selectedIds: [], navDrawerOpen: false,
   }),
   setMobilePane: (mobilePane) => set({ mobilePane }),
+  openGallery: (folderId) => set({
+    gallery: { folderId }, view: folderId ? 'folder' : 'all', folderId, tag: null,
+    searchList: false, listCollapsed: true, selectedIds: [], navDrawerOpen: false,
+  }),
+  viewFile: (viewingFileId) => set({ viewingFileId }),
 
   openView: (view, options) =>
     set({
       view,
+      gallery: null,
       folderId: options?.folderId ?? null,
       tag: options?.tag ?? null,
       selectedIds: [],
@@ -473,6 +489,7 @@ export const useUi = create<UiState>((set, get) => ({
   toggleOutline: () => set((s) => ({ outlineOpen: !s.outlineOpen })),
   toggleBacklinks: () => set((s) => ({ backlinksOpen: !s.backlinksOpen })),
   setLightbox: (lightbox) => set({ lightbox }),
+  setSharing: (sharing) => set({ sharing }),
 
   toast: (input) => {
     const id = `t${++toastSeq}`

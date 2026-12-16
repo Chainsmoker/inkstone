@@ -218,6 +218,10 @@ export interface Attachment {
   createdAt: number
 }
 
+export interface LibraryFile extends Attachment {
+  folderId: string | null
+}
+
 export interface AttachmentWithUsage extends Attachment {
   references: number
 }
@@ -607,3 +611,25 @@ export type ApiErrorCode =
   | 'two_factor_not_enabled'
   | 'two_factor_setup_expired'
   | 'two_factor_unavailable'
+
+export type LibraryShareKind = 'folder' | 'file'
+
+export interface LibraryShare {
+  slug: string
+  url: string
+  kind: LibraryShareKind
+  targetId: string
+  views: number
+  createdAt: number
+}
+
+export interface PublicDirectory {
+  kind: 'directory'
+  site: { name: string }
+  share: { slug: string }
+  target: { kind: LibraryShareKind; name: string }
+  rootFolderId: string | null
+  folders: { id: string; parentId: string | null; name: string; color: string | null }[]
+  notes: { id: string; folderId: string; title: string; excerpt: string; updatedAt: number }[]
+  files: { id: string; folderId: string | null; filename: string; mime: string; size: number }[]
+}

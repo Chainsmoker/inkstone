@@ -134,7 +134,9 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     width INTEGER,
     height INTEGER,
     storage TEXT NOT NULL CHECK (storage IN ('r2', 'kv')),
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    folder_id TEXT,
+    in_library INTEGER NOT NULL DEFAULT 0
   )`,
   `CREATE INDEX IF NOT EXISTS idx_attachments_user ON attachments(user_id, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_attachments_user_sha ON attachments(user_id, sha256)`,
@@ -204,6 +206,16 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_shares_note ON shares(note_id)`,
   `CREATE INDEX IF NOT EXISTS idx_shares_user_created ON shares(user_id, created_at DESC, slug DESC)`,
+
+  `CREATE TABLE IF NOT EXISTS library_shares (
+    slug TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    views INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_library_shares_target ON library_shares(user_id, kind, target_id)`,
 
   `CREATE TABLE IF NOT EXISTS share_asset_sessions (
     id TEXT PRIMARY KEY,
@@ -537,6 +549,16 @@ const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     version: 13,
     statements: [BACKUP_ARCHIVES_TABLE, BACKUP_ARCHIVES_INDEX],
   },
+  {
+    version: 14,
+    skipIfColumnExists: { table: 'attachments', column: 'folder_id' },
+    statements: [`ALTER TABLE attachments ADD COLUMN folder_id TEXT`],
+  },
+  {
+    version: 15,
+    skipIfColumnExists: { table: 'attachments', column: 'in_library' },
+    statements: [`ALTER TABLE attachments ADD COLUMN in_library INTEGER NOT NULL DEFAULT 0`],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
@@ -566,13 +588,14 @@ const REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   note_tags: ['note_id', 'tag_id'],
   links: ['source_note_id', 'target_key', 'target_title', 'target_note_id', 'user_id'],
   note_versions: ['id', 'note_id', 'user_id', 'title', 'content', 'size', 'created_at'],
-  attachments: ['id', 'user_id', 'note_id', 'filename', 'mime', 'size', 'sha256', 'width', 'height', 'storage', 'created_at'],
+  attachments: ['id', 'user_id', 'note_id', 'filename', 'mime', 'size', 'sha256', 'width', 'height', 'storage', 'created_at', 'folder_id', 'in_library'],
   attachment_cleanup: ['object_key', 'user_id', 'created_at'],
   import_mappings: ['user_id', 'entity', 'source_id', 'target_id', 'updated_at'],
   backup_targets: ['id', 'user_id', 'type', 'name', 'enabled', 'config', 'secret', 'last_run_at', 'last_status', 'last_error', 'created_at', 'updated_at'],
   backup_archives: ['user_id', 'target_id', 'destination', 'archive_path', 'created_at'],
   backup_runs: ['id', 'user_id', 'trigger', 'status', 'started_at', 'finished_at', 'note_count', 'file_count', 'bytes', 'detail'],
   shares: ['slug', 'note_id', 'user_id', 'password_hash', 'expires_at', 'views', 'created_at'],
+  library_shares: ['slug', 'user_id', 'kind', 'target_id', 'views', 'created_at'],
   share_asset_sessions: ['id', 'slug', 'password_hash', 'expires_at', 'created_at'],
   changes: ['seq', 'user_id', 'entity', 'entity_id', 'op', 'at'],
   sessions: ['id', 'user_id', 'expires_at', 'created_at'],
@@ -605,6 +628,7 @@ const REQUIRED_TABLES = [
   'backup_archives',
   'backup_runs',
   'shares',
+  'library_shares',
   'share_asset_sessions',
   'changes',
   'sessions',
@@ -621,6 +645,7 @@ const REQUIRED_TABLES = [
 ] as const
 
 const REQUIRED_INDEXES = [
+  'idx_library_shares_target',
   'idx_folders_user',
   'idx_folders_unique_sibling',
   'idx_notes_user_updated',
